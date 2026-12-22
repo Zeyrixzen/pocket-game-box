@@ -1,0 +1,158 @@
+# Builds an unsigned .ipa on GitHub's Mac. SideStore signs it later on the iPhone.
+# Runs on every push to main (except text-only changes) and by hand.
+# If the app version is new, the .ipa is also published as a GitHub Release,
+# so the iPhone can download it directly.
+name: Build iOS app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-ios
+  cancel-in-progress: false
+
+env:
+  # Changing the Godot version? Update both checksums too, from SHA512-SUMS.txt
+  # on https://github.com/godotengine/godot/releases
+  GODOT_RELEASE: 4.8-stable
+  GODOT_SHA512: 3df1db4f3b3ecfaf9d759166e3129881a3cf88e3c2ad9190cbd6d7831c42826aa13aa468e71d83c27368c6fabd0f5689b6902ce3ce350e60a04ac081ae8991b5
+  TEMPLATES_SHA512: 1a9f118018565249d83751c9278940b08c1c00bf5c02951a55741a122cefed497fe7178832ec3818b3887f7adab03b0e4f07b0526080325292d2a08679f7e307
+  # Must never change, or updates install as a separate app and lose the saves.
+  BUNDLE_ID: com.pocketgamebox.sideload
+  APP_NAME: GameBox
+
+jobs:
+  build:
+    # Free for public repositories. Never use the -large or -xlarge runners: they cost money.
+    runs-on: macos-26
+    timeout-minutes: 40
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    defaults:
+      run:
+        shell: bash # stops at the first error, also inside pipes
+    steps:
+      - name: Get the project
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the app version
+        id: version
+        run: |
+          version="$(sed -n 's/^config\/version="\(.*\)"$/\1/p' project.godot)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::config/version in project.godot must look like 1.2.3"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Building version $version"
+
+      - name: Download Godot and its iOS template
+        run: |
+          cd "$RUNNER_TEMP"
+          url="https://github.com/godotengine/godot/releases/download/$GODOT_RELEASE"
+          curl -fsSL --retry 3 -o godot.zip "$url/Godot_v${GODOT_RELEASE}_macos.arm64.zip"
+          curl -fsSL --retry 3 -o templates.tpz "$url/Godot_v${GODOT_RELEASE}_export_templates.tpz"
+          echo "$GODOT_SHA512  godot.zip" | shasum -a 512 -c -
+          echo "$TEMPLATES_SHA512  templates.tpz" | shasum -a 512 -c -
+
+          unzip -q godot.zip -d godot
+          unzip -q -j templates.tpz templates/ios.zip templates/version.txt -d templates
+          rm godot.zip templates.tpz
+          target="$HOME/Library/Application Support/Godot/export_templates/$(cat templates/version.txt)"
+          mkdir -p "$target"
+          mv templates/* "$target/"
+
+          godot="$(find "$PWD/godot" -path '*/Contents/MacOS/Godot' -type f)"
+          "$godot" --version
+          echo "GODOT=$godot" >> "$GITHUB_ENV"
+
+      - name: Import the project and run the tests
+        run: |
+          "$GODOT" --headless --path . --import
+          "$GODOT" --headless --path . --script res://tests/run_tests.gd
+
+      - name: Create the Xcode project
+        run: |
+          mkdir -p "$RUNNER_TEMP/ios"
+          "$GODOT" --headless --path . --export-release iOS "$RUNNER_TEMP/ios/$APP_NAME.xcodeproj"
+          test -f "$RUNNER_TEMP/ios/$APP_NAME.xcodeproj/project.pbxproj"
+
+      - name: Build the app without signing
+        run: |
+          xcodebuild -version
+          xcodebuild archive \
+            -project "$RUNNER_TEMP/ios/$APP_NAME.xcodeproj" \
+            -scheme "$APP_NAME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/$APP_NAME.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Pack the .ipa
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$RUNNER_TEMP/$APP_NAME.xcarchive/Products/Applications/$APP_NAME.app" "$RUNNER_TEMP/ipa/Payload/"
+          mkdir -p build
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/build/$APP_NAME-$VERSION.ipa" Payload)
+
+      - name: Check the .ipa
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          unzip -q "build/$APP_NAME-$VERSION.ipa" -d "$RUNNER_TEMP/check"
+          app="$RUNNER_TEMP/check/Payload/$APP_NAME.app"
+          info() { plutil -extract "$1" raw "$app/Info.plist"; }
+          expect() { echo "$1: $2"; [[ "$2" == "$3" ]] || { echo "::error::$1 should be $3"; exit 1; }; }
+
+          expect "Bundle ID" "$(info CFBundleIdentifier)" "$BUNDLE_ID"
+          expect "Version" "$(info CFBundleShortVersionString)" "$VERSION"
+          expect "Processor type" "$(lipo -archs "$app/$(info CFBundleExecutable)")" "arm64"
+          echo "Needs iOS: $(info MinimumOSVersion)"
+          [[ -s "$app/$APP_NAME.pck" ]] || { echo "::error::The game data is missing"; exit 1; }
+          [[ ! -e "$app/embedded.mobileprovision" ]] || { echo "::error::The app must not contain signing data"; exit 1; }
+          ls -lh build
+
+      - name: Keep the .ipa with this build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ipa
+          path: build/*.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # needed to create the release
+    steps:
+      - name: Get the .ipa
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ipa
+
+      - name: Publish it if the version is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          if gh release view "v$VERSION" > /dev/null 2>&1; then
+            echo "::warning::Version $VERSION was already released. Raise config/version in project.godot to publish an update."
+            exit 0
+          fi
+          gh release create "v$VERSION" "$APP_NAME-$VERSION.ipa" \
+            --target "$GITHUB_SHA" \
+            --title "Game Box $VERSION" \
+            --notes "Unsigned iPhone app. Download the .ipa on the iPhone and open it with SideStore."
