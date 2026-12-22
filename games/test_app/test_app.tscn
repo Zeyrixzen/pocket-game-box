@@ -1,0 +1,152 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://games/test_app/test_app.gd" id="1_app"]
+[ext_resource type="Script" path="res://core/safe_area_container.gd" id="2_safe"]
+
+[sub_resource type="Environment" id="Environment_main"]
+ambient_light_source = 2
+ambient_light_color = Color(0.55, 0.6, 0.85, 1)
+ambient_light_energy = 0.6
+
+[sub_resource type="StandardMaterial3D" id="Material_box"]
+albedo_color = Color(1, 0.62, 0.2, 1)
+metallic = 0.1
+roughness = 0.35
+
+[sub_resource type="BoxMesh" id="Mesh_box"]
+material = SubResource("Material_box")
+size = Vector3(1.1, 1.1, 1.1)
+
+[sub_resource type="StandardMaterial3D" id="Material_ring"]
+albedo_color = Color(0.3, 0.75, 1, 1)
+metallic = 0.3
+roughness = 0.3
+
+[sub_resource type="TorusMesh" id="Mesh_ring"]
+material = SubResource("Material_ring")
+inner_radius = 1.15
+outer_radius = 1.35
+
+[sub_resource type="StyleBoxFlat" id="Button_normal"]
+bg_color = Color(0.2, 0.45, 0.95, 1)
+corner_radius_top_left = 64
+corner_radius_top_right = 64
+corner_radius_bottom_right = 64
+corner_radius_bottom_left = 64
+
+[sub_resource type="StyleBoxFlat" id="Button_pressed"]
+bg_color = Color(0.13, 0.31, 0.7, 1)
+corner_radius_top_left = 64
+corner_radius_top_right = 64
+corner_radius_bottom_right = 64
+corner_radius_bottom_left = 64
+
+[node name="TestApp" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_app")
+
+[node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.07, 0.08, 0.14, 1)
+
+[node name="SafeArea" type="MarginContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("2_safe")
+
+[node name="Layout" type="VBoxContainer" parent="SafeArea"]
+layout_mode = 2
+theme_override_constants/separation = 24
+
+[node name="TitleLabel" type="Label" parent="SafeArea/Layout"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 72
+text = "Test App"
+horizontal_alignment = 1
+
+[node name="ViewContainer" type="SubViewportContainer" parent="SafeArea/Layout"]
+layout_mode = 2
+size_flags_vertical = 3
+mouse_filter = 2
+stretch = true
+
+[node name="View3D" type="SubViewport" parent="SafeArea/Layout/ViewContainer"]
+own_world_3d = true
+transparent_bg = true
+handle_input_locally = false
+msaa_3d = 2
+size = Vector2i(984, 600)
+render_target_update_mode = 4
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="SafeArea/Layout/ViewContainer/View3D"]
+environment = SubResource("Environment_main")
+
+[node name="Camera" type="Camera3D" parent="SafeArea/Layout/ViewContainer/View3D"]
+position = Vector3(0, 0, 5)
+fov = 40.0
+
+[node name="Sun" type="DirectionalLight3D" parent="SafeArea/Layout/ViewContainer/View3D"]
+rotation = Vector3(-0.8, 0.6, 0)
+light_energy = 1.4
+
+[node name="Tilt" type="Node3D" parent="SafeArea/Layout/ViewContainer/View3D"]
+rotation = Vector3(0.45, 0, 0.2)
+
+[node name="Spinner" type="Node3D" parent="SafeArea/Layout/ViewContainer/View3D/Tilt"]
+unique_name_in_owner = true
+
+[node name="Box" type="MeshInstance3D" parent="SafeArea/Layout/ViewContainer/View3D/Tilt/Spinner"]
+mesh = SubResource("Mesh_box")
+
+[node name="Ring" type="MeshInstance3D" parent="SafeArea/Layout/ViewContainer/View3D/Tilt/Spinner"]
+rotation = Vector3(0.5, 0, 0)
+mesh = SubResource("Mesh_ring")
+
+[node name="CounterLabel" type="Label" parent="SafeArea/Layout"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 220
+text = "0"
+horizontal_alignment = 1
+
+[node name="StatusLabel" type="Label" parent="SafeArea/Layout"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.65, 0.7, 0.85, 1)
+theme_override_font_sizes/font_size = 44
+text = "No taps yet"
+horizontal_alignment = 1
+
+[node name="TapButton" type="Button" parent="SafeArea/Layout"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 420)
+layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 96
+theme_override_styles/normal = SubResource("Button_normal")
+theme_override_styles/hover = SubResource("Button_normal")
+theme_override_styles/pressed = SubResource("Button_pressed")
+text = "TAP ME"
+
+[node name="VersionLabel" type="Label" parent="SafeArea/Layout"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.65, 0.7, 0.85, 1)
+theme_override_font_sizes/font_size = 40
+text = "Version"
+horizontal_alignment = 1

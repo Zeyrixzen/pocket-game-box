@@ -1,0 +1,18 @@
+# Godot's cache, rebuilt automatically
+.godot/
+*.tmp
+
+# Build output
+build/
+*.ipa
+
+# Signing files must never be uploaded
+*.p12
+*.mobileprovision
+*.mobiledevicepairing
+*.cer
+*.key
+.env
+
+# Personal Claude Code settings
+.claude/settings.local.json
